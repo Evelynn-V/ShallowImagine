@@ -51,6 +51,23 @@
 
 只需要 Python 3.10+，核心没有第三方依赖。
 
+### Windows 桌面版
+
+双击 `ShallowImagine.exe` 打开桌面窗口。输入问题或点一个示例，然后选「同题换行业」「短回复」或「长回复」。每条回复可以复制，带有误读映射的回复也可以展开说明。
+
+桌面程序使用离线模板，包含自身的运行环境。运行时无需 Python、浏览器或模型文件。从源码启动或重新打包：
+
+```powershell
+# 从源码打开桌面窗口
+uv run python -m app.desktop
+
+# 在 Windows 上构建单文件程序
+powershell -NoProfile -ExecutionPolicy Bypass -File app/build_windows.ps1
+# 产物：outputs/windows/ShallowImagine.exe
+```
+
+### 命令行和网页
+
 ```bash
 # 安装（推荐 uv；没有 uv 也可以 pip install -e .）
 uv sync
