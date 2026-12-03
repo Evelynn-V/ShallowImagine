@@ -1,6 +1,6 @@
 # ShallowImagine
 
-> 一个故意很烂的 agent。它不追求答对，只追求**答得像**。
+> 一个把日常问题答成行业问题的反向 AI。亲戚催婚叫提前拆模，下班前开会叫展期。
 
 `ShallowImagine` 的名字本身就是一次小型范畴错误：`shallow`（浅）+ `imagination`（想象），
 但故意拼成了 `imagion`。仓库名首字母大写；命令行入口为了好打，仍然是小写的
@@ -61,16 +61,22 @@ uv run shallowimagion "过年被亲戚催婚，怎么回答？"
 # 换个人格，看看错位是怎么被包装的
 uv run shallowimagion "老板总在下班前开会，怎么办？" --persona consultant --explain
 
+# 短回复和具体的概念映射
+uv run shallowimagion "老板总在下班前开会，怎么办？" --short --explain
+
 # 结构化输出，包含领域、算子、指标
 uv run shallowimagion "我想三个月减二十斤，可行吗？" --json
 
 # 本地网页 demo（零前端依赖）
-uv run python app/server.py
+uv run python -m app.server
 # 打开 http://127.0.0.1:8000
 ```
 
 人格：`default`（项目总工）、`uncle`（年夜饭二舅）、`matchmaker`（相亲对象）、
-`consultant`（战略顾问）。人格只改开头和结尾，不改正片，保证"同一个错误，不同的嘴"。
+`consultant`（战略顾问）。短回复里人格只改开头，长回复里还会换结尾。
+
+网页默认并排生成同一问题的两种行业回答。「它怎么想歪的？」会展开各自使用的概念映射。
+「短回复」和「长回复」可单独使用。接上已微调的模型并选择 `standalone` 后，单条回复可由模型生成，同题对照仍使用可追踪的规则模板。
 
 运行测试：
 
@@ -139,6 +145,10 @@ uv run python -m unittest discover -s tests -v
 ---
 
 ## 模型：先有 harness，再有模型
+
+短回复优先用 **Qwen3-0.6B + rank 8 LoRA**，每条只训到 256 token。
+如果需要更小的基座，可用 **Qwen2.5-0.5B-Instruct** 跑同一套流程。
+见 [短回复 CPU 训练步骤](docs/training.md#短回复-cpu-训练)。下面保留长回复的训练流程。
 
 路线是 **A：Harness 先行 + 蒸馏**。先用确定性 harness 批量生成"坏得很稳定"的数据，
 再让一个 0.6B 小模型学会这种说话方式。这样即使模型很小、训练很糙，风格也不会跑偏。
@@ -275,7 +285,7 @@ model/
   eval.py           自动指标 + 报告
 app/server.py       零依赖网页 demo
 data/               种子抓取、过滤、生成
-tests/              16 个单元测试
+tests/              单元测试
 ```
 
 ## Roadmap

@@ -1,7 +1,7 @@
 """A zero-dependency local demo for ShallowImagine.
 
-    uv run python app/server.py
-    uv run python app/server.py --backend hf --model-path Qwen/Qwen3-0.6B \
+    uv run python -m app.server
+    uv run python -m app.server --backend hf --model-path Qwen/Qwen3-0.6B \
         --adapter outputs/lora-qwen3-0.6b --mode standalone
 
 The page is intentionally a single file: no build step, no npm, no framework.
@@ -16,6 +16,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from harness.backends import make_backend
+from harness.models import Result
 from harness.persona import PERSONAS
 from harness.pipeline import ShallowImagion
 
@@ -104,16 +105,21 @@ PAGE = """<!doctype html>
     padding: 4px 10px;
     font-size: 13px;
   }
-  #answer {
+  .answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; }
+  .reply { border-top: 2px solid var(--line); padding-top: 12px; min-width: 0; }
+  .reply h3 { margin: 0 0 8px; font-size: 16px; }
+  .reply p { margin: 0 0 12px; }
+  .reply-text {
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
     font-size: 17px;
-    min-height: 120px;
   }
-  #answer.placeholder { color: var(--muted); }
-  .meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; padding-top: 14px; border-top: 1px dashed #b9b0a0; }
+  #status { color: var(--muted); margin: 0; }
+  #status:not(:empty) { margin-bottom: 12px; }
+  .trace { border-top: 1px dashed #b9b0a0; padding-top: 8px; }
+  .trace summary { cursor: pointer; }
+  .meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
   .chip { font-family: ui-monospace, "Cascadia Code", monospace; font-size: 12px; border: 1px solid #b9b0a0; padding: 2px 8px; }
-  .chip.warn { border-color: var(--accent); color: var(--accent); }
-  .hidden { display: none; }
   footer { color: var(--muted); font-size: 13px; margin-top: 36px; }
   a { color: inherit; }
 </style>
@@ -122,7 +128,7 @@ PAGE = """<!doctype html>
 <div class="wrap">
   <header>
     <h1>ShallowImagine <span>浅度想象</span></h1>
-    <span class="tag">一本正经地胡说八道</span>
+    <span class="tag">把日常问题答成行业问题</span>
   </header>
 
   <div class="banner">
@@ -136,6 +142,14 @@ PAGE = """<!doctype html>
     <textarea id="q" placeholder="比如：过年被亲戚催婚，怎么回答？"></textarea>
 
     <div class="row">
+      <div>
+        <label for="format">回答形式</label>
+        <select id="format">
+          <option value="compare">同题换行业</option>
+          <option value="short">短回复</option>
+          <option value="long">长回复</option>
+        </select>
+      </div>
       <div>
         <label for="persona">谁来胡说</label>
         <select id="persona">
@@ -157,9 +171,8 @@ PAGE = """<!doctype html>
   </form>
 
   <section class="card">
-    <label>回答</label>
-    <div id="answer" class="placeholder">这里会出现一段语气笃定、结构完整、范畴错位的话。</div>
-    <div class="meta hidden" id="meta"></div>
+    <p id="status" role="status">选一个问题，看看它会想歪到哪个行业。</p>
+    <div id="answers" class="answers"></div>
   </section>
 
   <footer>
@@ -172,10 +185,11 @@ PAGE = """<!doctype html>
 const form = document.getElementById('form');
 const q = document.getElementById('q');
 const go = document.getElementById('go');
-const answer = document.getElementById('answer');
-const meta = document.getElementById('meta');
+const answers = document.getElementById('answers');
+const statusLine = document.getElementById('status');
 const seed = document.getElementById('seed');
 const persona = document.getElementById('persona');
+const format = document.getElementById('format');
 
 document.querySelectorAll('[data-example]').forEach(btn => {
   btn.addEventListener('click', () => { q.value = btn.dataset.example; q.focus(); });
@@ -188,8 +202,8 @@ form.addEventListener('submit', async (event) => {
 
   go.disabled = true;
   go.textContent = '正在组织措辞…';
-  answer.classList.add('placeholder');
-  answer.textContent = '（施工中）';
+  answers.replaceChildren();
+  statusLine.textContent = '正在组织措辞…';
 
   try {
     const response = await fetch('/api/generate', {
@@ -198,18 +212,17 @@ form.addEventListener('submit', async (event) => {
       body: JSON.stringify({
         text,
         persona: persona.value,
+        format: format.value,
         seed: Number(seed.value) || 0,
       }),
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || response.statusText);
-    answer.classList.remove('placeholder');
-    answer.textContent = data.text;
-    renderMeta(data.meta);
+    const replies = data.replies || [data];
+    replies.forEach(reply => answers.appendChild(renderReply(reply)));
+    statusLine.textContent = data.meta.guarded ? '已切换到纯虚构场景。' : '已生成回答。';
   } catch (error) {
-    answer.classList.remove('placeholder');
-    answer.textContent = '出错了：' + error.message;
-    meta.classList.add('hidden');
+    statusLine.textContent = '出错了：' + error.message;
   } finally {
     go.disabled = false;
     go.textContent = '让它开口';
@@ -223,20 +236,35 @@ function chip(label) {
   return span;
 }
 
-function renderMeta(m) {
-  meta.innerHTML = '';
-  if (m.guarded) {
-    const warn = chip('已触发安全护栏：保留荒诞，去掉可执行细节');
-    warn.className = 'chip warn';
-    meta.appendChild(warn);
+function renderReply(reply) {
+  const m = reply.meta;
+  const article = document.createElement('article');
+  article.className = 'reply';
+  const title = document.createElement('h3');
+  title.textContent = m.target_domain_name || '模型回复';
+  const body = document.createElement('p');
+  body.className = 'reply-text';
+  body.textContent = reply.text;
+  article.append(title, body);
+
+  const trace = document.createElement('details');
+  trace.className = 'trace';
+  const summary = document.createElement('summary');
+  summary.textContent = m.target_domain ? '它怎么想歪的？' : '生成信息';
+  trace.appendChild(summary);
+  if (m.mappings?.length) {
+    const list = document.createElement('ul');
+    m.mappings.forEach(mapping => {
+      const item = document.createElement('li');
+      item.textContent = mapping.from + ' → ' + mapping.to;
+      list.appendChild(item);
+    });
+    trace.appendChild(list);
   }
-  meta.appendChild(chip('话题：' + (m.topic || '未识别')));
-  if (m.target_domain_name) {
-    meta.appendChild(chip('误读成：' + m.target_domain_name));
-  }
-  if (m.shared_property) {
-    meta.appendChild(chip('共享属性：' + m.shared_property));
-  }
+  const meta = document.createElement('div');
+  meta.className = 'meta';
+  if (m.topic) meta.appendChild(chip('话题：' + m.topic));
+  if (m.shared_property) meta.appendChild(chip('共享属性：' + m.shared_property));
   if (m.operators && m.operators.length) {
     meta.appendChild(chip('算子：' + m.operators.join(' / ')));
   }
@@ -245,7 +273,10 @@ function renderMeta(m) {
   meta.appendChild(chip('断言率 ' + s.assertive_rate));
   meta.appendChild(chip('重复率 ' + s.repetition));
   meta.appendChild(chip('后端 ' + m.backend));
-  meta.classList.remove('hidden');
+  if (m.backend_error) meta.appendChild(chip('模型调用失败，已使用模板'));
+  trace.appendChild(meta);
+  article.appendChild(trace);
+  return article;
 }
 </script>
 </body>
@@ -256,7 +287,7 @@ EXAMPLES = (
     "过年被亲戚催婚，怎么回答？",
     "老板总在下班前开会，怎么办？",
     "我想三个月减二十斤，可行吗？",
-    "这段感情还有必要继续吗？",
+    "异地恋还有必要继续吗？",
     "为什么我的代码总是跑不通？",
 )
 
@@ -273,6 +304,10 @@ def render_page() -> str:
     return PAGE.replace("{PERSONA_OPTIONS}", options).replace(
         "{EXAMPLE_BUTTONS}", buttons
     )
+
+
+def reply_payload(reply: Result) -> dict:
+    return {"text": reply.text, "meta": reply.meta}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -320,6 +355,8 @@ class Handler(BaseHTTPRequestHandler):
             if length <= 0 or length > 16_000:
                 raise ValueError("bad request size")
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("expected a JSON object")
             text = str(payload.get("text", "")).strip()
             if not text:
                 raise ValueError("empty question")
@@ -327,12 +364,26 @@ class Handler(BaseHTTPRequestHandler):
             if persona not in PERSONAS:
                 persona = "default"
             seed = int(payload.get("seed", 42))
-        except (ValueError, json.JSONDecodeError) as exc:
+            reply_format = payload.get("format", "long")
+            if reply_format not in ("short", "long", "compare"):
+                raise ValueError("unknown reply format")
+        except (TypeError, ValueError, OverflowError) as exc:
             self._json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
 
         try:
-            result = self.agent.generate(text, persona=persona, seed=seed)
+            if reply_format == "compare":
+                replies = [
+                    reply_payload(reply)
+                    for reply in self.agent.compare_short(text, persona=persona, seed=seed)
+                ]
+                body = {**replies[0], "replies": replies}
+            else:
+                body = reply_payload(
+                    self.agent.generate(
+                        text, persona=persona, seed=seed, short=reply_format == "short"
+                    )
+                )
         except Exception as exc:  # keep the demo alive
             self._json(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
@@ -340,10 +391,7 @@ class Handler(BaseHTTPRequestHandler):
             )
             return
 
-        self._json(
-            HTTPStatus.OK,
-            {"text": result.text, "meta": result.meta},
-        )
+        self._json(HTTPStatus.OK, body)
 
 
 def build_parser() -> argparse.ArgumentParser:

@@ -14,6 +14,7 @@ from .models import Result
 from .operators import assemble, build_claims
 from .parse import parse
 from .persona import apply_persona, get_persona
+from .short_reply import generate_short_replies
 
 ABSURD_DOMAINS: tuple[str, ...] = ("civil", "cooking", "astronomy", "printing")
 
@@ -44,6 +45,8 @@ class ShallowImagion:
         text: str,
         persona: str | None = None,
         seed: int | None = None,
+        *,
+        short: bool = False,
     ) -> Result:
         rng = random.Random(self.seed if seed is None else seed)
         scene = parse(text)
@@ -57,7 +60,12 @@ class ShallowImagion:
         # path: they stay inside the deterministic, detail-free harness.
         if self.mode == "standalone" and not guard.guarded and self.backend.standalone:
             try:
-                direct = self.backend.answer(text, persona=persona_obj.name)
+                if short:
+                    direct = self.backend.answer(text, persona=persona_obj.name, short=True)
+                else:
+                    direct = self.backend.answer(text, persona=persona_obj.name)
+                if not direct.strip():
+                    raise ValueError("empty model reply")
                 return Result(
                     direct,
                     {
@@ -74,11 +82,18 @@ class ShallowImagion:
                         "backend_error": None,
                         "persona": persona_obj.key,
                         "mode": "standalone",
+                        "format": "short" if short else "long",
                         "metrics": score_answer(text, direct),
                     },
                 )
-            except Exception:
-                pass  # fall back to the deterministic path
+            except Exception as exc:
+                if short:
+                    result = self.compare_short(text, persona, seed, compare=False)[0]
+                    result.meta["backend_error"] = f"{type(exc).__name__}: {exc}"
+                    return result
+
+        if short:
+            return self.compare_short(text, persona, seed, compare=False)[0]
 
         domain, shared = choose_domain(scene, rng)
         if guard.guarded:
@@ -119,3 +134,12 @@ class ShallowImagion:
             "metrics": metrics,
         }
         return Result(final, meta)
+
+    def compare_short(
+        self, text: str, persona: str | None = None, seed: int | None = None, *,
+        compare: bool = True,
+    ) -> list[Result]:
+        return generate_short_replies(
+            text, persona or self.persona, self.seed if seed is None else seed,
+            compare=compare,
+        )

@@ -15,7 +15,8 @@ import json
 import sys
 from pathlib import Path
 
-from harness.backends import make_backend
+from harness.backends import answer_messages, make_backend
+from harness.persona import get_persona
 from harness.pipeline import ShallowImagion
 
 
@@ -54,14 +55,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--persona", default="default")
+    parser.add_argument("--short", action="store_true", help="generate short replies for SFT")
     parser.add_argument("--backend", default="template", choices=("template", "llama", "hf"))
     parser.add_argument("--base-url", default="http://127.0.0.1:8080/v1")
     parser.add_argument("--model", default="qwen3-0.6b")
     parser.add_argument("--model-path", default=None)
     parser.add_argument("--adapter", default=None)
-    parser.add_argument("--min-relevance", type=float, default=0.35)
+    parser.add_argument("--min-relevance", type=float, default=None)
     parser.add_argument("--max-repetition", type=float, default=0.25)
-    parser.add_argument("--min-length", type=int, default=120)
+    parser.add_argument("--min-length", type=int, default=None)
     parser.add_argument("--max-length", type=int, default=600)
     parser.add_argument("--include-guarded", action="store_true")
     return parser
@@ -79,6 +81,10 @@ def main(argv: list[str] | None = None) -> int:
         print("no seed prompts found", file=sys.stderr)
         return 2
 
+    if args.short and args.backend != "template":
+        print("--short uses the template backend", file=sys.stderr)
+        return 2
+
     backend = make_backend(
         args.backend,
         base_url=args.base_url,
@@ -87,6 +93,13 @@ def main(argv: list[str] | None = None) -> int:
         adapter_path=args.adapter,
     )
     agent = ShallowImagion(backend=backend, persona=args.persona, seed=args.seed)
+    persona_name = get_persona(args.persona).name
+    min_length = args.min_length
+    if min_length is None:
+        min_length = 20 if args.short else 120
+    min_relevance = args.min_relevance
+    if min_relevance is None:
+        min_relevance = 0.15 if args.short else 0.35
 
     output = Path(args.out)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -101,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
             question = seed_record["text"].strip()
             for variant in range(args.variants):
                 result = agent.generate(
-                    question, seed=args.seed + index * 1000 + variant
+                    question, seed=args.seed + index * 1000 + variant, short=args.short
                 )
                 metrics = result.meta["metrics"]
                 answer = result.text.strip()
@@ -109,13 +122,13 @@ def main(argv: list[str] | None = None) -> int:
                 if result.meta["guarded"] and not args.include_guarded:
                     skipped += 1
                     continue
-                if metrics["relevance"] < args.min_relevance:
+                if metrics["relevance"] < min_relevance:
                     skipped += 1
                     continue
                 if metrics["repetition"] > args.max_repetition:
                     skipped += 1
                     continue
-                if not (args.min_length <= len(answer) <= args.max_length):
+                if not (min_length <= len(answer) <= args.max_length):
                     skipped += 1
                     continue
                 if answer in seen_answers:
@@ -123,11 +136,13 @@ def main(argv: list[str] | None = None) -> int:
                     continue
 
                 seen_answers.add(answer)
+                messages = (
+                    answer_messages(question, persona_name, short=True)
+                    if args.short
+                    else [{"role": "user", "content": question}]
+                )
                 record = {
-                    "messages": [
-                        {"role": "user", "content": question},
-                        {"role": "assistant", "content": answer},
-                    ],
+                    "messages": messages + [{"role": "assistant", "content": answer}],
                     "meta": result.meta,
                 }
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")

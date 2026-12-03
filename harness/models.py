@@ -46,6 +46,7 @@ class Result:
             "primary_domain",
             "target_domain",
             "shared_property",
+            "mappings",
             "operators",
             "guarded",
             "guard_groups",

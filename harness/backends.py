@@ -40,6 +40,17 @@ STANDALONE_SYSTEM = """你是{persona}。你说话极度自信，喜欢把别的
 3. 回答控制在 250 字以内。
 """
 
+SHORT_SYSTEM = """你是{persona}。用两三句中文，借另一个行业的逻辑一本正经地回答日常问题。
+让读者从正文看出两个领域的联系，最后一句落在笑点上。只输出正文。"""
+
+
+def answer_messages(question: str, persona: str, *, short: bool = False) -> list[dict[str, str]]:
+    system = SHORT_SYSTEM if short else STANDALONE_SYSTEM
+    return [
+        {"role": "system", "content": system.format(persona=persona)},
+        {"role": "user", "content": question},
+    ]
+
 
 class Backend:
     name = "template"
@@ -48,7 +59,7 @@ class Backend:
     def polish(self, draft: str, scene: SceneCard, domain: Domain) -> str:
         return draft
 
-    def answer(self, question: str, persona: str = "项目总工") -> str:
+    def answer(self, question: str, persona: str = "项目总工", *, short: bool = False) -> str:
         raise NotImplementedError
 
 
@@ -103,16 +114,10 @@ class OpenAICompatBackend(Backend):
             ]
         )
 
-    def answer(self, question: str, persona: str = "项目总工") -> str:
+    def answer(self, question: str, persona: str = "项目总工", *, short: bool = False) -> str:
         return self._chat(
-            [
-                {
-                    "role": "system",
-                    "content": STANDALONE_SYSTEM.format(persona=persona),
-                },
-                {"role": "user", "content": question},
-            ],
-            max_tokens=400,
+            answer_messages(question, persona, short=short),
+            max_tokens=128 if short else 400,
         )
 
 
@@ -192,16 +197,10 @@ class TransformersBackend(Backend):
             ]
         )
 
-    def answer(self, question: str, persona: str = "项目总工") -> str:
+    def answer(self, question: str, persona: str = "项目总工", *, short: bool = False) -> str:
         return self._generate(
-            [
-                {
-                    "role": "system",
-                    "content": STANDALONE_SYSTEM.format(persona=persona),
-                },
-                {"role": "user", "content": question},
-            ],
-            max_new_tokens=self.max_new_tokens,
+            answer_messages(question, persona, short=short),
+            max_new_tokens=min(128, self.max_new_tokens) if short else self.max_new_tokens,
         )
 
 

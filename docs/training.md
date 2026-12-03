@@ -1,4 +1,43 @@
-# 在新机器上继续训练
+# 在新机器上训练
+
+## 短回复 CPU 训练
+
+主线使用 [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B)。如果更在意体积，
+将下文的模型 ID 换成 [Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct)。
+训练只更新注意力层的 `q_proj`、`v_proj` 两组 rank 8 LoRA 权重。
+适配器需要与同一个基座一起加载。已有本地基座时，`--base` 和
+`--model-path` 可以填写同一个本地目录。
+
+1. 在仓库根目录准备 CPU 环境和短回复数据。下面的命令适用于 PowerShell，也能在 Bash 中逐行执行。
+
+   ```powershell
+   uv sync --extra train
+   uv run --extra train python -m model.generate_data --short --variants 4 --out data/generated/sft-short.jsonl
+   ```
+
+2. 第一次运行用 8 条样本试训 1 轮。首次加载会下载基座，训练结束后保存适配器。
+
+   ```powershell
+   uv run --extra train python -m model.train_lora --base Qwen/Qwen3-0.6B --data data/generated/sft-short.jsonl --max-samples 8 --epochs 1 --max-length 256 --grad-accum 2 --lora-r 8 --lora-alpha 16 --target-modules q_proj,v_proj --threads 4 --log-every 1 --output outputs/short-smoke
+   ```
+
+3. 用完整短回复语料先训 1 轮。用上一步的每 step 耗时乘以
+   `ceil(样本数 / 4)` 估算这一步的训练时间。
+
+   ```powershell
+   uv run --extra train python -m model.train_lora --base Qwen/Qwen3-0.6B --data data/generated/sft-short.jsonl --epochs 1 --max-length 256 --grad-accum 4 --lora-r 8 --lora-alpha 16 --target-modules q_proj,v_proj --threads 4 --output outputs/lora-short
+   ```
+
+4. 用没出现在训练数据里的问题试答。用 `--explain` 查看实际后端。
+
+   ```powershell
+   uv run --extra train shallowimagion "午休时工位旁边总有人开电话会，怎么办？" --short --backend hf --model-path Qwen/Qwen3-0.6B --adapter outputs/lora-short --mode standalone --explain
+   ```
+
+   手动检查它有没有保留场景、能不能指出两种领域的联系、最后一句是否自然。训练前也用相同命令跑一次，去掉 `--adapter outputs/lora-short`，方便比较效果。
+   想在网页试答，用同样的模型参数启动 `uv run --extra train python -m app.server --backend hf --model-path Qwen/Qwen3-0.6B --adapter outputs/lora-short --mode standalone`，然后选择「短回复」。
+
+## 长回复训练
 
 这台旧笔记本上的训练停在 epoch 1、step 10/158，**没有保存 adapter**（checkpoint 只在每个
 epoch 结束时写）。换机器后从头开始即可，数据量很小。

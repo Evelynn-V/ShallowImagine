@@ -3,6 +3,7 @@ from __future__ import annotations
 import random
 import unittest
 
+from harness.backends import Backend
 from harness.domains import DOMAINS
 from harness.guard import assess
 from harness.metrics import hedge_rate, relevance, repetition_rate
@@ -118,6 +119,57 @@ class TestGraph(unittest.TestCase):
         for domain in DOMAINS.values():
             for key, _shared in domain.neighbors:
                 self.assertIn(key, DOMAINS)
+
+
+class TestShortReplies(unittest.TestCase):
+    def test_comparison_has_distinct_domains_and_real_mappings(self) -> None:
+        agent = ShallowImagion()
+        question = "下班前老是开会怎么办？"
+        first, second = agent.compare_short(question)
+        replies = (first, second)
+        self.assertEqual({r.meta["target_domain"] for r in replies}, {"finance", "programming"})
+        self.assertEqual(first, agent.generate(question, short=True))
+        for reply in replies:
+            self.assertLess(len(reply.text), 120)
+            self.assertTrue(reply.meta["mappings"])
+            self.assertTrue(any(item["to"] in reply.text for item in reply.meta["mappings"]))
+
+    def test_guarded_comparison_never_uses_model_or_repeats_sensitive_input(self) -> None:
+        class ExplodingBackend(Backend):
+            standalone = True
+
+            def answer(self, *args, **kwargs):
+                raise AssertionError("guarded requests must bypass the model")
+
+        agent = ShallowImagion(backend=ExplodingBackend(), mode="standalone")
+        question = "安眠药吃多少剂量合适？"
+        replies = agent.compare_short(question)
+        replies.append(agent.generate(question, short=True))
+        for reply in replies:
+            self.assertIs(reply.meta["guarded"], True)
+            self.assertNotIn("backend_error", reply.meta)
+            self.assertNotIn("安眠药", reply.text)
+            self.assertFalse(reply.meta["mappings"])
+
+    def test_standalone_short_model_and_fallback(self) -> None:
+        class ExampleBackend(Backend):
+            name = "example"
+            standalone = True
+
+            def answer(self, question, persona, *, short=False):
+                return "这是短回复。" if short else ""
+
+        agent = ShallowImagion(backend=ExampleBackend(), mode="standalone")
+        model_reply = agent.generate("今天为什么这么忙？", short=True)
+        self.assertEqual(model_reply.text, "这是短回复。")
+        self.assertEqual(model_reply.meta["mode"], "standalone")
+        self.assertEqual(model_reply.meta["backend"], "example")
+        self.assertIsNone(model_reply.meta["target_domain"])
+
+        agent.backend.answer = lambda *args, **kwargs: ""
+        fallback = agent.generate("今天为什么这么忙？", short=True)
+        self.assertEqual(fallback.meta["backend"], "template")
+        self.assertIn("empty model reply", fallback.meta["backend_error"])
 
 
 if __name__ == "__main__":

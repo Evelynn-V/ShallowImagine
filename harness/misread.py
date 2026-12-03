@@ -33,22 +33,26 @@ def _shared_property(primary: str | None, target: str) -> str:
     return "结构相似、本体不同"
 
 
-def choose_domain(scene: SceneCard, rng: random.Random) -> tuple[Domain, str]:
+def domain_candidates(scene: SceneCard) -> tuple[tuple[str, str], ...]:
     if scene.topic_key and scene.topic_key in TOPIC_TO_DOMAIN:
-        key, shared = rng.choice(TOPIC_TO_DOMAIN[scene.topic_key])
-        return DOMAINS[key], shared
+        return TOPIC_TO_DOMAIN[scene.topic_key]
 
     if scene.primary_domain and scene.primary_domain in DOMAINS:
-        candidates = [
+        candidates = tuple(
             (key, shared)
             for key, shared in DOMAINS[scene.primary_domain].neighbors
             if key in SAFE_DOMAIN_KEYS
-        ]
+        )
         if candidates:
-            key, shared = rng.choice(candidates)
-            return DOMAINS[key], shared
+            return candidates
 
-    # No useful signal: pick a safe domain that is not already the primary one.
-    pool = [key for key in SAFE_DOMAIN_KEYS if key != scene.primary_domain]
-    key = rng.choice(pool)
-    return DOMAINS[key], "结构相似、本体不同"
+    return tuple(
+        (key, "结构相似、本体不同")
+        for key in SAFE_DOMAIN_KEYS
+        if key != scene.primary_domain
+    )
+
+
+def choose_domain(scene: SceneCard, rng: random.Random) -> tuple[Domain, str]:
+    key, shared = rng.choice(domain_candidates(scene))
+    return DOMAINS[key], shared

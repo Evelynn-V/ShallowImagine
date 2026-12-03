@@ -43,6 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="harness: corrupt a draft; standalone: let a fine-tuned model answer directly",
     )
     parser.add_argument("--explain", action="store_true", help="print the wrong-frame trace")
+    parser.add_argument("--short", action="store_true", help="request a short reply")
     parser.add_argument("--json", action="store_true", help="emit structured JSON")
     return parser
 
@@ -67,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     agent = ShallowImagion(
         backend=backend, persona=args.persona, seed=args.seed, mode=args.mode
     )
-    result = agent.generate(question)
+    result = agent.generate(question, short=args.short)
 
     if args.json:
         print(json.dumps({"text": result.text, "meta": result.meta}, ensure_ascii=False, indent=2))
