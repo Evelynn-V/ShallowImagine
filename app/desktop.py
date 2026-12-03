@@ -5,19 +5,11 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
+from app.desktop_theme import ACCENT, FONT, SURFACE, TEXT, TRACE, apply_theme, apply_window_caption
 from harness.models import Result
 from harness.persona import PERSONAS
 from harness.pipeline import ShallowImagion
 
-
-PAPER = "#F4F1E9"
-WHITE = "#FFFDF8"
-INK = "#1C2823"
-MUTED = "#495B50"
-LINE = "#CBD2C4"
-GREEN = "#214538"
-HIGHLIGHT = "#DDE9D8"
-FONT = "Microsoft YaHei UI"
 
 FORMATS = {"同题换行业": "compare", "短回复": "short", "长回复": "long"}
 VOICES = {persona.name: key for key, persona in PERSONAS.items()}
@@ -30,33 +22,45 @@ EXAMPLES = {
 
 class ReplyCard(ttk.Frame):
     def __init__(self, parent: tk.Misc, reply: Result, status: tk.StringVar) -> None:
-        super().__init__(parent, style="Card.TFrame", padding=(16, 13))
+        super().__init__(parent, style="Panel.TFrame", padding=(18, 15, 18, 10))
         self.reply = reply
         self.status = status
         self.columnconfigure(0, weight=1)
         self.rowconfigure(1, weight=1)
 
+        heading = ttk.Frame(self, style="Surface.TFrame")
+        heading.grid(row=0, column=0, sticky="w", pady=(0, 10))
+        tk.Frame(heading, width=4, height=22, background=ACCENT).pack(side="left", padx=(0, 10))
         ttk.Label(
-            self, text=reply.meta.get("target_domain_name") or "回复",
+            heading, text=reply.meta.get("target_domain_name") or "回复",
             style="Domain.TLabel",
-        ).grid(row=0, column=0, sticky="w", pady=(0, 8))
+        ).pack(side="left")
 
         self.body = tk.Text(
-            self, width=1, height=4, wrap="char", undo=False, borderwidth=0,
-            background=WHITE, foreground=INK, font=(FONT, 12),
-            spacing2=5, spacing3=4, highlightthickness=0, padx=2, pady=2,
+            self, width=1, height=3, wrap="char", undo=False, borderwidth=0,
+            background=SURFACE, foreground=TEXT, font=(FONT, 13),
+            selectbackground=TRACE, selectforeground=TEXT,
+            spacing2=6, spacing3=5, highlightthickness=0, padx=0, pady=0,
         )
         self.body.insert("1.0", reply.text)
+        self.body.tag_configure(
+            "trace", background=TRACE, foreground=TEXT, font=(FONT, 10),
+            lmargin1=9, lmargin2=9, spacing1=2, spacing3=2,
+        )
+        self.body.mark_set("trace_start", "end-1c")
+        self.body.mark_gravity("trace_start", "left")
         self.body.configure(state="disabled")
         self.body.grid(row=1, column=0, sticky="nsew")
-        if reply.meta.get("format") != "short":
-            scroll = ttk.Scrollbar(self, orient="vertical", command=self.body.yview)
-            self.body.configure(yscrollcommand=scroll.set)
-            scroll.grid(row=1, column=1, sticky="ns")
+        self.scroll = ttk.Scrollbar(
+            self, orient="vertical", command=self.body.yview, style="Panel.Vertical.TScrollbar",
+        )
+        self.body.configure(yscrollcommand=self.update_scrollbar)
 
         self.actions = ttk.Frame(self, style="Surface.TFrame")
-        self.actions.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(9, 0))
-        ttk.Button(self.actions, text="复制回复", command=self.copy).pack(side="left")
+        ttk.Separator(self, style="Panel.TSeparator").grid(
+            row=3, column=0, columnspan=2, sticky="ew", pady=(7, 3),
+        )
+        self.actions.grid(row=4, column=0, columnspan=2, sticky="ew")
 
         lines = []
         shared = reply.meta.get("shared_property")
@@ -65,20 +69,20 @@ class ReplyCard(ttk.Frame):
         for mapping in reply.meta.get("mappings", ()):
             lines.append(f"{mapping['from']} → {mapping['to']}")
         if lines:
-            self.trace = ttk.Label(
-                self, text="\n".join(lines), style="Trace.TLabel",
-                padding=(9, 6), justify="left",
-            )
-            self.trace.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(6, 0))
-            self.trace.grid_remove()
+            self.trace_text = "\n".join(lines)
+            self.trace_open = False
             self.trace_button = ttk.Button(
-                self.actions, text="它怎么想歪的？", command=self.toggle_trace,
+                self.actions, text="查看误读", command=self.toggle_trace, style="Quiet.TButton",
             )
-            self.trace_button.pack(side="left", padx=(6, 0))
-            self.bind("<Configure>", self.resize_trace)
+            self.trace_button.pack(side="left", padx=(0, 13))
+        ttk.Button(self.actions, text="复制", command=self.copy, style="Quiet.TButton").pack(side="left")
 
-    def resize_trace(self, event: tk.Event) -> None:
-        self.trace.configure(wraplength=max(100, event.width - 54))
+    def update_scrollbar(self, first: str, last: str) -> None:
+        self.scroll.set(first, last)
+        if float(first) == 0 and float(last) == 1:
+            self.scroll.grid_remove()
+        elif not self.scroll.winfo_manager():
+            self.scroll.grid(row=1, column=1, sticky="ns", padx=(5, 0))
 
     def copy(self) -> None:
         self.clipboard_clear()
@@ -86,89 +90,119 @@ class ReplyCard(ttk.Frame):
         self.status.set("已复制回复。")
 
     def toggle_trace(self) -> None:
-        if self.trace.winfo_manager():
-            self.trace.grid_remove()
-            self.trace_button.configure(text="它怎么想歪的？")
+        self.body.configure(state="normal")
+        if self.trace_open:
+            self.body.delete("trace_start", "end-1c")
+            self.body.yview_moveto(0)
+            self.trace_button.configure(text="查看误读")
         else:
-            self.trace.grid()
-            self.trace_button.configure(text="收起误读说明")
+            self.body.insert("end-1c", "\n\n")
+            self.body.insert("end-1c", self.trace_text, "trace")
+            self.trace_button.configure(text="收起误读")
+        self.trace_open = not self.trace_open
+        self.body.configure(state="disabled")
+        if self.trace_open:
+            self.body.see("trace.first")
 
 
 class DesktopApp(ttk.Frame):
     def __init__(self, root: tk.Tk) -> None:
-        super().__init__(root, padding=(24, 18, 24, 16))
+        super().__init__(root, padding=(29, 16, 29, 18))
         self.pack(fill="both", expand=True)
         self.columnconfigure(0, weight=1)
         self.rowconfigure(3, weight=1)
         self.agent = ShallowImagion()
         self.reply_format = tk.StringVar(value="同题换行业")
         self.voice = tk.StringVar(value=PERSONAS["default"].name)
-        self.status = tk.StringVar(value="输入问题，或选一个示例。")
+        self.status = tk.StringVar()
+        self.result_title = tk.StringVar(value=self.reply_format.get())
+        self.result_hint = tk.StringVar(value="同一个问题，两套行业逻辑。")
         self.cards: list[ReplyCard] = []
 
         header = ttk.Frame(self)
-        header.grid(row=0, column=0, sticky="ew", pady=(0, 14))
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 16))
         ttk.Label(header, text="浅度想象", style="Title.TLabel").pack(side="left")
         ttk.Label(header, text="ShallowImagine", style="Wordmark.TLabel").pack(
-            side="left", padx=(12, 0), pady=(8, 0)
+            side="left", padx=(15, 0), pady=(8, 0)
         )
-        ttk.Label(header, text="离线恶搞 · 仅供娱乐", style="Trace.TLabel", padding=(8, 4)).pack(
-            side="right"
-        )
+        ttk.Label(header, text="离线 · 仅供娱乐", style="Muted.TLabel").pack(side="right")
 
-        form = ttk.Frame(self, style="Card.TFrame", padding=(16, 12))
-        form.grid(row=1, column=0, sticky="ew", pady=(0, 13))
+        form = ttk.Frame(self, style="Panel.TFrame", padding=(19, 13, 19, 12))
+        form.grid(row=1, column=0, sticky="ew", pady=(0, 20))
         form.columnconfigure(0, weight=1)
-        ttk.Label(form, text="今天想把什么问题答歪？", style="Domain.TLabel").grid(
-            row=0, column=0, sticky="w", pady=(0, 6)
+        ttk.Label(form, text="你的问题", style="Field.TLabel").grid(
+            row=0, column=0, sticky="w", pady=(0, 8)
         )
+        editor = ttk.Frame(form, style="Editor.TFrame", padding=(13, 9))
+        editor.grid(row=1, column=0, sticky="ew")
         self.question = tk.Text(
-            form, width=1, height=3, wrap="char", undo=True, borderwidth=0,
-            background=PAPER, foreground=INK, insertbackground=INK, font=(FONT, 12),
-            highlightthickness=1, highlightbackground=LINE, highlightcolor=GREEN,
-            padx=9, pady=7,
+            editor, width=1, height=3, wrap="char", undo=True, borderwidth=0,
+            background=SURFACE, foreground=TEXT, insertbackground=ACCENT, font=(FONT, 15),
+            selectbackground=TRACE, selectforeground=TEXT, highlightthickness=0, padx=0, pady=0,
         )
-        self.question.grid(row=1, column=0, sticky="ew")
-        self.question.bind("<Control-Return>", self.submit_shortcut)
+        self.question.pack(fill="both", expand=True)
+        self.question.bind("<FocusIn>", lambda _event: editor.configure(style="FocusedEditor.TFrame"))
+        self.question.bind("<FocusOut>", lambda _event: editor.configure(style="Editor.TFrame"))
+        self.question.bind("<Tab>", self.move_focus)
+        self.question.bind("<Shift-Tab>", self.move_focus)
+        root.bind("<Control-Return>", self.submit_shortcut)
 
         examples = ttk.Frame(form, style="Surface.TFrame")
-        examples.grid(row=2, column=0, sticky="ew", pady=(6, 8))
+        examples.grid(row=2, column=0, sticky="ew", pady=(10, 0))
         for name, question in EXAMPLES.items():
-            ttk.Button(examples, text=name, command=lambda q=question: self.use_example(q)).pack(
-                side="left", padx=(0, 7)
-            )
-
-        options = ttk.Frame(form, style="Surface.TFrame")
-        options.grid(row=3, column=0, sticky="ew")
-        for label, variable, values in (
-            ("回答形式", self.reply_format, tuple(FORMATS)),
-            ("开口的人", self.voice, tuple(VOICES)),
-        ):
-            ttk.Label(options, text=label, style="Card.TLabel").pack(side="left", padx=(0, 5))
-            ttk.Combobox(
-                options, textvariable=variable, values=values, state="readonly", width=12,
-            ).pack(side="left", padx=(0, 12))
-        ttk.Button(options, text="让它开口", style="Primary.TButton", command=self.generate).pack(
+            ttk.Button(
+                examples, text=name, command=lambda q=question: self.use_example(q),
+                style="Quiet.TButton",
+            ).pack(side="left", padx=(0, 10))
+        ttk.Button(examples, text="生成回复  ↗", style="Primary.TButton", command=self.generate).pack(
             side="right"
         )
 
-        ttk.Label(self, text="回答", style="Section.TLabel").grid(row=2, column=0, sticky="w")
+        toolbar = ttk.Frame(self)
+        toolbar.grid(row=2, column=0, sticky="ew")
+        ttk.Label(toolbar, textvariable=self.result_title, style="Section.TLabel").pack(side="left")
+        ttk.Label(toolbar, textvariable=self.result_hint, style="Muted.TLabel").pack(
+            side="left", padx=(12, 0), pady=(4, 0),
+        )
+        voice = ttk.Combobox(
+            toolbar, textvariable=self.voice, values=tuple(VOICES), state="readonly",
+            width=10, style="Options.TCombobox",
+        )
+        voice.pack(side="right", padx=(9, 0))
+        voice.bind("<<ComboboxSelected>>", self.submit_shortcut)
+        self.format_choice = ttk.Combobox(
+            toolbar, values=tuple(FORMATS), state="readonly", width=11, style="Options.TCombobox",
+        )
+        self.format_choice.set("回答形式")
+        self.format_choice.pack(side="right")
+        self.format_choice.bind("<<ComboboxSelected>>", self.change_format)
+
         self.replies = ttk.Frame(self)
-        self.replies.grid(row=3, column=0, sticky="nsew", pady=(7, 9))
+        self.replies.grid(row=3, column=0, sticky="nsew", pady=(12, 14))
         self.replies.rowconfigure(0, weight=1)
-        ttk.Label(self, textvariable=self.status, style="Status.TLabel").grid(
+        ttk.Label(self, textvariable=self.status, style="Muted.TLabel").grid(
             row=4, column=0, sticky="w"
         )
-        ttk.Label(self, text="Ctrl+Enter 生成", style="Status.TLabel").grid(
+        ttk.Label(self, text="Ctrl + Enter 生成", style="Muted.TLabel").grid(
             row=4, column=0, sticky="e"
         )
-        self.question.focus_set()
+        self.question.insert("1.0", EXAMPLES["下班前开会"])
+        self.generate()
+        self.status.set("")
 
     def use_example(self, question: str) -> None:
         self.question.delete("1.0", "end")
         self.question.insert("1.0", question)
-        self.question.focus_set()
         self.generate()
+
+    def change_format(self, _event: tk.Event) -> None:
+        self.reply_format.set(self.format_choice.get())
+        self.generate()
+
+    def move_focus(self, event: tk.Event) -> str:
+        target = self.question.tk_focusPrev() if event.state & 1 else self.question.tk_focusNext()
+        target.focus_set()
+        return "break"
 
     def submit_shortcut(self, _event: tk.Event) -> str:
         self.generate()
@@ -182,11 +216,14 @@ class DesktopApp(ttk.Frame):
             return
 
         persona = VOICES[self.voice.get()]
-        reply_format = FORMATS[self.reply_format.get()]
+        label = self.reply_format.get()
+        reply_format = FORMATS[label]
         if reply_format == "compare":
             replies = self.agent.compare_short(question, persona=persona)
         else:
             replies = [self.agent.generate(question, persona=persona, short=reply_format == "short")]
+        self.result_title.set(label)
+        self.result_hint.set("同一个问题，两套行业逻辑。" if reply_format == "compare" else "")
 
         for card in self.cards:
             card.destroy()
@@ -195,7 +232,7 @@ class DesktopApp(ttk.Frame):
             self.replies.columnconfigure(col, weight=int(col < len(replies)), uniform="replies")
         for col, reply in enumerate(replies):
             card = ReplyCard(self.replies, reply, self.status)
-            card.grid(row=0, column=col, sticky="nsew", padx=(0 if col == 0 else 10, 0))
+            card.grid(row=0, column=col, sticky="nsew", padx=(0 if col == 0 else 13, 0))
             self.cards.append(card)
         if replies[0].meta["guarded"]:
             self.status.set("已切换到纯虚构场景。")
@@ -205,26 +242,16 @@ class DesktopApp(ttk.Frame):
 
 def make_window() -> tuple[tk.Tk, DesktopApp]:
     root = tk.Tk()
+    root.withdraw()
     root.title("浅度想象 · ShallowImagine")
-    root.geometry("870x650")
-    root.minsize(720, 560)
-    style = ttk.Style(root)
-    style.theme_use("clam")
-    style.configure(".", font=(FONT, 10), foreground=INK, background=PAPER)
-    style.configure("Card.TFrame", background=WHITE, borderwidth=1, relief="solid", bordercolor=LINE)
-    style.configure("Surface.TFrame", background=WHITE)
-    style.configure("Card.TLabel", background=WHITE)
-    style.configure("Title.TLabel", font=(FONT, 25, "bold"), foreground=GREEN)
-    style.configure("Wordmark.TLabel", font=("Segoe UI", 12), foreground=MUTED)
-    style.configure("Domain.TLabel", font=(FONT, 12, "bold"), background=WHITE, foreground=GREEN)
-    style.configure("Section.TLabel", font=(FONT, 11, "bold"), foreground=GREEN)
-    style.configure("Status.TLabel", foreground=MUTED)
-    style.configure("Trace.TLabel", background=HIGHLIGHT, foreground=GREEN)
-    style.configure("TButton", padding=(9, 3), background=PAPER, bordercolor=LINE)
-    style.map("TButton", background=[("active", HIGHLIGHT)])
-    style.configure("Primary.TButton", padding=(18, 5), foreground=WHITE, background=GREEN)
-    style.map("Primary.TButton", background=[("active", "#2F5A4A")])
-    return root, DesktopApp(root)
+    root.geometry("960x630")
+    root.minsize(680, 520)
+    apply_theme(root)
+    app = DesktopApp(root)
+    root.update_idletasks()
+    apply_window_caption(root)
+    root.deiconify()
+    return root, app
 
 
 def main() -> None:
