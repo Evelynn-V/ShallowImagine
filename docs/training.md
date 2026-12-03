@@ -18,7 +18,7 @@
 2. 第一次运行用 8 条样本试训 1 轮。首次加载会下载基座，训练结束后保存适配器。
 
    ```powershell
-   uv run --extra train python -m model.train_lora --base Qwen/Qwen3-0.6B --data data/generated/sft-short.jsonl --max-samples 8 --epochs 1 --max-length 256 --grad-accum 2 --lora-r 8 --lora-alpha 16 --target-modules q_proj,v_proj --threads 4 --log-every 1 --output outputs/short-smoke
+   uv run --extra train python -m model.train_lora --base Qwen/Qwen3-0.6B --data data/generated/sft-short.jsonl --max-samples 8 --epochs 1 --max-length 256 --grad-accum 4 --lora-r 8 --lora-alpha 16 --target-modules q_proj,v_proj --threads 4 --log-every 1 --output outputs/short-smoke
    ```
 
 3. 用完整短回复语料先训 1 轮。用上一步的每 step 耗时乘以
