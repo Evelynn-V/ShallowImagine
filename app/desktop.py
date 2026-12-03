@@ -102,7 +102,7 @@ class ReplyCard(ttk.Frame):
         self.trace_open = not self.trace_open
         self.body.configure(state="disabled")
         if self.trace_open:
-            self.body.see("trace.first")
+            self.body.see("end-1c")
 
 
 class DesktopApp(ttk.Frame):
