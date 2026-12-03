@@ -14,13 +14,26 @@ if (-not (Test-Path -LiteralPath $BuildPython)) {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
-uv pip install --python $BuildPython 'pyinstaller==6.22.3'
+uv pip install --python $BuildPython 'pyinstaller==6.22.3' 'PySide6-Essentials==6.10.2'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-& $BuildPython -m PyInstaller --noconfirm --onefile --windowed --icon NONE --name ShallowImagine `
-    --paths $ProjectRoot --distpath $OutputRoot --workpath (Join-Path $BuildRoot 'work') `
-    --specpath $BuildRoot --exclude-module torch --exclude-module transformers `
-    --exclude-module peft (Join-Path $PSScriptRoot 'desktop.py')
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+# Keep unrelated tools on PATH from supplying incompatible Windows DLLs.
+$OriginalPath = $env:PATH
+try {
+    $env:PATH = @(
+        (Join-Path $env:SystemRoot 'System32'), $env:SystemRoot,
+        (Split-Path -Parent $BuildPython), (Join-Path $BuildRoot 'venv/Lib/site-packages/PySide6')
+    ) -join ';'
+    & $BuildPython -m PyInstaller --noconfirm --onedir --contents-directory runtime --windowed --icon NONE --name ShallowImagine `
+        --paths $ProjectRoot --distpath $OutputRoot --workpath (Join-Path $BuildRoot 'work') `
+        --specpath $BuildRoot --exclude-module torch --exclude-module transformers `
+        --exclude-module peft (Join-Path $PSScriptRoot 'desktop.py')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+} finally {
+    $env:PATH = $OriginalPath
+}
 
-Write-Output (Join-Path $OutputRoot 'ShallowImagine.exe')
+$AppDirectory = Join-Path $OutputRoot 'ShallowImagine'
+Copy-Item -LiteralPath (Join-Path $ProjectRoot 'LICENSE') -Destination $AppDirectory
+Copy-Item -LiteralPath (Join-Path $ProjectRoot 'docs/windows-runtime.md') -Destination $AppDirectory
+Write-Output (Join-Path $AppDirectory 'ShallowImagine.exe')

@@ -171,6 +171,29 @@ class TestShortReplies(unittest.TestCase):
         self.assertEqual(fallback.meta["backend"], "template")
         self.assertIn("empty model reply", fallback.meta["backend_error"])
 
+    def test_short_scene_matches_concrete_details_in_novel_wording(self) -> None:
+        agent = ShallowImagion()
+        for question, expected in (
+            ("工位旁边的人每天午休都接电话，我怎么睡？", {"music", "programming"}),
+            ("我家橘猫动不动就趴我键盘上，咋办？", {"civil", "law"}),
+            ("她消息都已读了，隔一天才回算正常吗？", {"programming", "weather"}),
+        ):
+            with self.subTest(question=question):
+                replies = agent.compare_short(question)
+                self.assertEqual({reply.meta["target_domain"] for reply in replies}, expected)
+                self.assertTrue(all(reply.meta["grounded"] for reply in replies))
+                self.assertTrue(all(reply.meta["mappings"] for reply in replies))
+                self.assertNotEqual(replies[0].text, replies[1].text)
+
+    def test_unknown_scene_has_no_invented_mappings(self) -> None:
+        question = "为什么总是找不到另一只袜子？"
+        replies = ShallowImagion().compare_short(question)
+        for reply in replies:
+            self.assertIn("另一只袜子", reply.text)
+            self.assertFalse(reply.meta["grounded"])
+            self.assertFalse(reply.meta["mappings"])
+            self.assertIsNone(reply.meta["shared_property"])
+
 
 if __name__ == "__main__":
     unittest.main()

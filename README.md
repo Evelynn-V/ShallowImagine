@@ -53,17 +53,17 @@
 
 ### Windows 桌面版
 
-双击 `ShallowImagine.exe` 打开桌面窗口，首屏会显示「下班前开会」的两种行业回答。输入自己的问题后点「生成回复」，也可以切换回答形式和角色。每条回复可以复制，带有误读映射的回复可以点「查看误读」。
+双击 `ShallowImagine.exe` 打开桌面窗口，首屏会显示「下班前开会」的两种行业回答。输入自己的问题后点「生成回复」，也可以切换「对照」「短句」「带解析」和角色。每条回复可以复制，命中具体场景的回复还可以点「查看误读」。
 
-桌面程序使用离线模板，包含自身的运行环境。运行时无需 Python、浏览器或模型文件。从源码启动或重新打包：
+常见场景使用成对编写的跨领域类比。未知场景使用通用段子。桌面程序是免安装的离线目录，运行时无需额外安装 Python、浏览器或模型，移动时请保留旁边的 `runtime` 文件夹。重新打包和从源码启动：
 
 ```powershell
-# 从源码打开桌面窗口
-uv run python -m app.desktop
-
-# 在 Windows 上构建单文件程序
+# 在 Windows 上构建桌面程序
 powershell -NoProfile -ExecutionPolicy Bypass -File app/build_windows.ps1
-# 产物：outputs/windows/ShallowImagine.exe
+# 产物：outputs/windows/ShallowImagine/ShallowImagine.exe
+
+# 使用构建环境从源码启动
+outputs/windows-build/venv/Scripts/python.exe -m app.desktop
 ```
 
 ### 命令行和网页
